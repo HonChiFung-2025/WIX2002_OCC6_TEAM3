@@ -1,0 +1,17 @@
+{
+  "name": "CampusBite · UM Food Rescue",
+  "short_name": "CampusBite",
+  "description": "Universiti Malaya surplus food recovery and student meal rescue platform",
+  "start_url": "./",
+  "display": "standalone",
+  "background_color": "#ffffff",
+  "theme_color": "#059669",
+  "icons": [
+    {
+      "src": "./favicon.svg",
+      "sizes": "192x192 512x512",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
