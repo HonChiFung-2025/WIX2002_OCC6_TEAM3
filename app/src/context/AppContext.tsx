@@ -1,6 +1,13 @@
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
-import type { User, Stall, Listing, Reservation, UserRole, ImpactStats } from '../types';
-import { INITIAL_USERS, INITIAL_STALLS, INITIAL_LISTINGS, INITIAL_RESERVATIONS } from '../data/mockData';
+import type { User, Stall, Listing, Reservation, ImpactStats } from '../types';
+import {
+  ADMIN_CREDENTIALS,
+  ADMIN_USER,
+  INITIAL_USERS,
+  INITIAL_STALLS,
+  INITIAL_LISTINGS,
+  INITIAL_RESERVATIONS,
+} from '../data/mockData';
 import confetti from 'canvas-confetti';
 
 interface AppNotification {
@@ -35,19 +42,18 @@ export interface ListingInput {
 
 interface AppContextType {
   currentUser: User;
+  isAuthenticated: boolean;
   users: User[];
   stalls: Stall[];
   listings: Listing[];
   reservations: Reservation[];
   notifications: AppNotification[];
-  switchUser: (userId: string) => void;
-  loginAsRole: (
-    role: UserRole,
-    customEmail?: string,
-    customName?: string,
-    stallDetails?: StallProfileInput
-  ) => { success: boolean; message: string };
-
+  requestStudentOtp: (email: string) => { success: boolean; message: string; demoCode?: string };
+  verifyStudentOtp: (email: string, code: string) => { success: boolean; message: string };
+  signInStallOwner: (email: string, stallId: string) => { success: boolean; message: string };
+  createStallAndSignIn: (email: string, stallName: string) => { success: boolean; message: string };
+  signInAdmin: (adminId: string, password: string) => { success: boolean; message: string };
+  logout: () => void;
   // Student Actions
   reserveListing: (listingId: string, quantity: number) => { success: boolean; message: string; reservation?: Reservation };
   cancelReservation: (reservationId: string) => { success: boolean; message: string };
@@ -79,10 +85,12 @@ const STORAGE_KEYS = {
   STALLS: 'cb_stalls_v2',
   LISTINGS: 'cb_listings_v2',
   RESERVATIONS: 'cb_reservations_v2',
-  CURRENT_USER_ID: 'cb_current_user_id_v2',
+  CURRENT_USER_ID: 'cb_authenticated_user_id_v3',
 };
 
 const UM_EMAIL_REGEX = /^[^\s@]+@(siswa\.)?um\.edu\.my$/i;
+const SISWA_EMAIL_REGEX = /^[^\s@]+@siswa\.um\.edu\.my$/i;
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export const isValidUmEmail = (email: string) => UM_EMAIL_REGEX.test(email.trim());
 
@@ -98,7 +106,8 @@ const extractVerificationCode = (input: string) => {
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [users, setUsers] = useState<User[]>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.USERS);
-    return saved ? JSON.parse(saved) : INITIAL_USERS;
+    const storedUsers: User[] = saved ? JSON.parse(saved) : INITIAL_USERS;
+    return [...storedUsers.filter((user) => user.role !== 'admin'), ADMIN_USER];
   });
 
   const [stalls, setStalls] = useState<Stall[]>(() => {
@@ -116,10 +125,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saved ? JSON.parse(saved) : INITIAL_RESERVATIONS;
   });
 
-  const [currentUserId, setCurrentUserId] = useState<string>(() => {
-    const saved = localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID);
-    return saved || 'user-student-1';
-  });
+  const [currentUserId, setCurrentUserId] = useState<string | null>(() =>
+    localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID)
+  );
+  const [pendingStudentOtp, setPendingStudentOtp] = useState<{
+    email: string;
+    code: string;
+    expiresAt: number;
+  } | null>(null);
 
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
@@ -141,12 +154,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [reservations]);
 
   useEffect(() => {
-    localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, currentUserId);
+    if (currentUserId) {
+      localStorage.setItem(STORAGE_KEYS.CURRENT_USER_ID, currentUserId);
+    } else {
+      localStorage.removeItem(STORAGE_KEYS.CURRENT_USER_ID);
+    }
   }, [currentUserId]);
 
   // Cross-tab live synchronization when testing multiple roles side-by-side
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
+      if (e.key === STORAGE_KEYS.CURRENT_USER_ID) {
+        setCurrentUserId(e.newValue);
+        return;
+      }
       if (!e.newValue) return;
       try {
         if (e.key === STORAGE_KEYS.USERS) setUsers(JSON.parse(e.newValue));
@@ -197,8 +218,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const currentUser = useMemo(() => {
     const found = users.find((u) => u.id === currentUserId);
-    return found || users[0];
+    return found || users[0] || ADMIN_USER;
   }, [users, currentUserId]);
+  const isAuthenticated = currentUserId !== null && users.some((user) => user.id === currentUserId);
 
   const getOwnerStall = useCallback(
     (user: User) => {
@@ -219,85 +241,155 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications((prev) => prev.filter((n) => n.id !== id));
   };
 
-  const switchUser = (userId: string) => {
-    const target = users.find((u) => u.id === userId);
-    if (target) {
-      setCurrentUserId(userId);
-      addNotification('Switched Persona', `Now logged in as ${target.name} (${target.role.replace('_', ' ')})`, 'info');
+  const requestStudentOtp = (email: string) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!SISWA_EMAIL_REGEX.test(normalizedEmail)) {
+      return { success: false, message: 'Enter your valid siswamail address (@siswa.um.edu.my).' };
     }
+
+    const randomBytes = new Uint32Array(1);
+    window.crypto.getRandomValues(randomBytes);
+    const code = String(randomBytes[0] % 1000000).padStart(6, '0');
+    setPendingStudentOtp({ email: normalizedEmail, code, expiresAt: Date.now() + 5 * 60 * 1000 });
+    return {
+      success: true,
+      message: 'Demo mode: email delivery is not configured. Use the one-time code shown here.',
+      demoCode: code,
+    };
   };
 
-  const loginAsRole = (
-    role: UserRole,
-    customEmail?: string,
-    customName?: string,
-    stallDetails?: StallProfileInput
-  ) => {
-    const emailTrimmed = customEmail?.trim() || '';
+  const verifyStudentOtp = (email: string, code: string) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (
+      !pendingStudentOtp ||
+      pendingStudentOtp.email !== normalizedEmail ||
+      pendingStudentOtp.expiresAt < Date.now() ||
+      pendingStudentOtp.code !== code.trim()
+    ) {
+      setPendingStudentOtp(null);
+      return { success: false, message: 'The code is incorrect or expired. Request a new code and try again.' };
+    }
 
-    if (role === 'student' && emailTrimmed && !isValidUmEmail(emailTrimmed)) {
-      return {
-        success: false,
-        message: 'Students must sign in with a valid Universiti Malaya email (@siswa.um.edu.my or @um.edu.my).',
+    let student = users.find(
+      (user) => user.role === 'student' && user.email.toLowerCase() === normalizedEmail
+    );
+    if (!student) {
+      const newStudent: User = {
+        id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        name: normalizedEmail.split('@')[0],
+        email: normalizedEmail,
+        role: 'student',
       };
+      student = newStudent;
+      setUsers((previous) => [...previous, newStudent]);
     }
 
-    const existing = users.find((u) => u.role === role);
-    if (existing && !emailTrimmed) {
-      setCurrentUserId(existing.id);
-      addNotification('Logged In', `Switched to ${existing.name}`, 'success');
-      return { success: true, message: 'Signed in successfully.' };
+    setCurrentUserId(student.id);
+    setPendingStudentOtp(null);
+    addNotification('Logged In', `Signed in as ${student.name}.`, 'success');
+    return { success: true, message: 'Signed in successfully.' };
+  };
+
+  const signInStallOwner = (email: string, stallId: string) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    if (!EMAIL_REGEX.test(normalizedEmail)) {
+      return { success: false, message: 'Enter a valid email address.' };
     }
 
-    const newId = `user-${Date.now()}`;
-    let newStallId: string | undefined;
-
-    if (role === 'stall_owner') {
-      newStallId = `stall-${Date.now()}`;
-      const newStall: Stall = {
-        id: newStallId,
-        ownerId: newId,
-        name: stallDetails?.name || `${customName || 'Campus'} Stall`,
-        location: stallDetails?.location || 'UM Central Cafeteria',
-        building: stallDetails?.building || 'Campus Central',
-        closingTime: stallDetails?.closingTime || '20:30',
-        pickupInstructions:
-          stallDetails?.pickupInstructions || 'Show your CampusBite code/QR at counter and pay via cash or DuitNow QR.',
-        approved: false,
-        avatar: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=150&auto=format&fit=crop&q=80',
-        category: stallDetails?.category || 'Mixed Rice & Local',
-        rating: 5.0,
-        reviewCount: 0,
-        contactNumber: stallDetails?.contactNumber || '+60 12-000 0000',
-      };
-      setStalls((prev) => [newStall, ...prev]);
+    const owner = users.find(
+      (user) => user.role === 'stall_owner' && user.email.toLowerCase() === normalizedEmail
+    );
+    const stall = owner
+      ? stalls.find(
+          (item) =>
+            item.id === stallId &&
+            (item.ownerId === owner.id || item.id === owner.stallId)
+        )
+      : undefined;
+    if (!owner || !stall) {
+      return { success: false, message: 'That stall is not linked to this owner email.' };
     }
 
-    const newUser: User = {
-      id: newId,
-      name: customName?.trim() || (role === 'student' ? 'UM Student' : role === 'stall_owner' ? 'Stall Operator' : 'Campus Admin'),
-      email: emailTrimmed || (role === 'student' ? `siswa_${Date.now().toString().slice(-4)}@siswa.um.edu.my` : `user_${Date.now().toString().slice(-4)}@um.edu.my`),
-      role,
-      avatar: 'https://images.unsplash.com/photo-1534528741775-53994a69daeb?w=150&auto=format&fit=crop&q=80',
-      stallId: newStallId,
+    setUsers((previous) =>
+      previous.map((user) => (user.id === owner.id ? { ...user, stallId: stall.id } : user))
+    );
+    setCurrentUserId(owner.id);
+    addNotification('Logged In', `Signed in to ${stall.name}.`, 'success');
+    return { success: true, message: 'Signed in successfully.' };
+  };
+
+  const createStallAndSignIn = (email: string, stallName: string) => {
+    const normalizedEmail = email.trim().toLowerCase();
+    const normalizedStallName = stallName.trim();
+    if (!EMAIL_REGEX.test(normalizedEmail)) {
+      return { success: false, message: 'Enter a valid email address.' };
+    }
+    if (!normalizedStallName) {
+      return { success: false, message: 'Enter a stall name.' };
+    }
+
+    const existingOwner = users.find(
+      (user) => user.role === 'stall_owner' && user.email.toLowerCase() === normalizedEmail
+    );
+    const owner: User = existingOwner || {
+      id: `owner-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: normalizedStallName,
+      email: normalizedEmail,
+      role: 'stall_owner',
+    };
+    const stallId = `stall-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const stall: Stall = {
+      id: stallId,
+      ownerId: owner.id,
+      name: normalizedStallName,
+      location: 'UM Campus',
+      building: 'UM Campus',
+      closingTime: '20:30',
+      pickupInstructions: 'Show your CampusBite code/QR at the counter.',
+      approved: false,
+      avatar: 'https://images.unsplash.com/photo-1555396273-367ea4eb4db5?w=150&auto=format&fit=crop&q=80',
+      category: 'Cafeteria Surplus',
+      rating: 5,
+      reviewCount: 0,
+      contactNumber: '',
     };
 
-    setUsers((prev) => [...prev, newUser]);
-    setCurrentUserId(newId);
-    addNotification(
-      'Welcome to CampusBite',
-      role === 'stall_owner'
-        ? `Signed in as ${newUser.name}. Your stall profile is pending Admin approval.`
-        : `Signed in as ${newUser.name}`,
-      'success'
+    setUsers((previous) =>
+      existingOwner
+        ? previous.map((user) =>
+            user.id === owner.id ? { ...user, stallId } : user
+          )
+        : [...previous, { ...owner, stallId }]
     );
+    setStalls((previous) => [stall, ...previous]);
+    setCurrentUserId(owner.id);
+    addNotification('Stall Created', `${normalizedStallName} was added and is pending approval.`, 'success');
+    return { success: true, message: 'Stall created and signed in successfully.' };
+  };
+
+  const signInAdmin = (adminId: string, password: string) => {
+    if (adminId !== ADMIN_CREDENTIALS.id || password !== ADMIN_CREDENTIALS.password) {
+      return { success: false, message: 'The Admin ID or password is incorrect.' };
+    }
+
+    if (!users.some((user) => user.id === ADMIN_USER.id)) {
+      setUsers((previous) => [...previous, ADMIN_USER]);
+    }
+    setCurrentUserId(ADMIN_USER.id);
+    addNotification('Logged In', 'Signed in as CampusBite Admin.', 'success');
     return { success: true, message: 'Signed in successfully.' };
+  };
+
+  const logout = () => {
+    setCurrentUserId(null);
+    setPendingStudentOtp(null);
+    addNotification('Logged Out', 'You have been signed out.', 'info');
   };
 
   // Student Reserve Action (Atomic deduction to prevent race conditions & overselling)
   const reserveListing = (listingId: string, quantity: number) => {
     if (currentUser.role !== 'student') {
-      return { success: false, message: 'Only students can reserve meals. Please switch to a student account.' };
+      return { success: false, message: 'Only students can reserve meals. Please log in with a student account.' };
     }
 
     if (!isValidUmEmail(currentUser.email)) {
@@ -797,7 +889,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setStalls(INITIAL_STALLS);
     setListings(INITIAL_LISTINGS);
     setReservations(INITIAL_RESERVATIONS);
-    setCurrentUserId('user-student-1');
+    setCurrentUserId(null);
     addNotification('Data Reset', 'All demo data has been restored to default initial state.', 'info');
   };
 
@@ -805,13 +897,18 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     <AppContext.Provider
       value={{
         currentUser,
+        isAuthenticated,
         users,
         stalls,
         listings,
         reservations,
         notifications,
-        switchUser,
-        loginAsRole,
+        requestStudentOtp,
+        verifyStudentOtp,
+        signInStallOwner,
+        createStallAndSignIn,
+        signInAdmin,
+        logout,
         reserveListing,
         cancelReservation,
         submitFeedback,

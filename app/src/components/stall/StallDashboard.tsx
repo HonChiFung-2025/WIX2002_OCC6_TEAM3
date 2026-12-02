@@ -147,7 +147,7 @@ export const StallDashboard: React.FC = () => {
             <span className="font-bold text-sm">Account Under Review</span>
             <p>
               Your stall profile has been submitted and is awaiting approval by the Campus Admin.
-              Switch to the <strong>Admin Persona</strong> in the role switcher to approve this stall immediately.
+              Log out and sign in with an admin account to review this stall.
             </p>
           </div>
         </div>

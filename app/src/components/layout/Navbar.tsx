@@ -1,10 +1,9 @@
-import React, { useState } from 'react';
+import type React from 'react';
 import { useApp } from '@/context/AppContext';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { RoleModal } from './RoleModal';
-import { Utensils, RotateCcw, Sparkles, Shield, GraduationCap, Store } from 'lucide-react';
+import { Utensils, RotateCcw, Sparkles, Shield, GraduationCap, Store, LogOut } from 'lucide-react';
 
 interface NavbarProps {
   currentTab: string;
@@ -12,8 +11,7 @@ interface NavbarProps {
 }
 
 export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
-  const { currentUser, impactStats, resetAllData } = useApp();
-  const [roleModalOpen, setRoleModalOpen] = useState(false);
+  const { currentUser, impactStats, resetAllData, logout } = useApp();
 
   const getRoleIcon = () => {
     switch (currentUser.role) {
@@ -159,12 +157,7 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
             </div>
 
             {/* Persona Card / Role Switch Trigger */}
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setRoleModalOpen(true)}
-              className="gap-2 border-primary/30 hover:border-primary px-2 sm:px-3"
-            >
+            <div className="flex items-center gap-2 rounded-lg border border-border px-2 py-1.5 sm:px-3">
               <Avatar className="size-6">
                 <AvatarImage src={currentUser.avatar} alt={currentUser.name} />
                 <AvatarFallback>{currentUser.name[0]}</AvatarFallback>
@@ -179,6 +172,17 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
               <Badge variant={getRoleBadgeVariant()} className="text-[10px] h-4 px-1 capitalize sm:hidden">
                 {currentUser.role.slice(0, 4)}
               </Badge>
+            </div>
+
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={logout}
+              aria-label="Log out"
+              className="gap-1.5 px-2 sm:px-3"
+            >
+              <LogOut className="size-3.5" data-icon="inline-start" />
+              <span className="hidden sm:inline">Log out</span>
             </Button>
 
             {/* Reset data button for demo convenience */}
@@ -196,7 +200,6 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
         </div>
       </header>
 
-      <RoleModal open={roleModalOpen} onOpenChange={setRoleModalOpen} />
     </>
   );
 };
