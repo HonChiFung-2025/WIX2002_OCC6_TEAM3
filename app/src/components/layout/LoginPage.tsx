@@ -22,17 +22,14 @@ export const LoginPage: React.FC = () => {
   const {
     users,
     stalls,
-    requestStudentOtp,
-    verifyStudentOtp,
+    signInStudent,
     signInStallOwner,
     createStallAndSignIn,
     signInAdmin,
   } = useApp();
   const [role, setRole] = useState<UserRole>('student');
+  const [studentName, setStudentName] = useState('');
   const [email, setEmail] = useState('');
-  const [otpRequested, setOtpRequested] = useState(false);
-  const [demoCode, setDemoCode] = useState('');
-  const [otp, setOtp] = useState('');
   const [ownerStep, setOwnerStep] = useState(false);
   const [createStall, setCreateStall] = useState(false);
   const [selectedStallId, setSelectedStallId] = useState('');
@@ -52,29 +49,14 @@ export const LoginPage: React.FC = () => {
   const handleRoleChange = (nextRole: UserRole) => {
     setRole(nextRole);
     setError('');
-    setOtpRequested(false);
-    setDemoCode('');
-    setOtp('');
     setOwnerStep(false);
     setCreateStall(false);
   };
 
-  const handleRequestOtp = (event?: React.FormEvent) => {
-    event?.preventDefault();
-    setError('');
-    const result = requestStudentOtp(email);
-    if (!result.success) {
-      setError(result.message);
-      return;
-    }
-    setDemoCode(result.demoCode || '');
-    setOtp('');
-    setOtpRequested(true);
-  };
-
-  const handleVerifyOtp = (event: React.FormEvent) => {
+  const handleStudentSignIn = (event: React.FormEvent) => {
     event.preventDefault();
-    const result = verifyStudentOtp(email, otp);
+    setError('');
+    const result = signInStudent(studentName, email);
     if (!result.success) {
       setError(result.message);
     }
@@ -146,7 +128,19 @@ export const LoginPage: React.FC = () => {
             </div>
 
             {role === 'student' && (
-              <form onSubmit={otpRequested ? handleVerifyOtp : handleRequestOtp} className="flex flex-col gap-3">
+              <form onSubmit={handleStudentSignIn} className="flex flex-col gap-3">
+                <label htmlFor="student-name" className="text-sm font-medium">Name</label>
+                <Input
+                  id="student-name"
+                  autoComplete="name"
+                  placeholder="Your name"
+                  value={studentName}
+                  onChange={(event) => {
+                    setStudentName(event.target.value);
+                    setError('');
+                  }}
+                  required
+                />
                 <label htmlFor="student-email" className="text-sm font-medium">Siswamail address</label>
                 <Input
                   id="student-email"
@@ -156,41 +150,12 @@ export const LoginPage: React.FC = () => {
                   value={email}
                   onChange={(event) => {
                     setEmail(event.target.value);
-                    setOtpRequested(false);
-                    setDemoCode('');
                     setError('');
                   }}
                   required
-                  disabled={otpRequested}
                 />
-                {otpRequested && (
-                  <>
-                    <div className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-100">
-                      Email delivery is not configured in this frontend demo. Demo OTP: <strong>{demoCode}</strong>
-                    </div>
-                    <label htmlFor="student-otp" className="text-sm font-medium">One-time code</label>
-                    <Input
-                      id="student-otp"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      pattern="[0-9]{6}"
-                      maxLength={6}
-                      placeholder="6-digit code"
-                      value={otp}
-                      onChange={(event) => setOtp(event.target.value)}
-                      required
-                    />
-                  </>
-                )}
                 {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-                <Button type="submit" className="w-full">
-                  {otpRequested ? 'Verify code and sign in' : 'Send one-time code'}
-                </Button>
-                {otpRequested && (
-                  <Button type="button" variant="ghost" onClick={() => handleRequestOtp()}>
-                    Request a new code
-                  </Button>
-                )}
+                <Button type="submit" className="w-full">Log in</Button>
               </form>
             )}
 

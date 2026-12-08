@@ -2,8 +2,8 @@ import type React from 'react';
 import { useApp } from '@/context/AppContext';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
-import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
-import { Utensils, RotateCcw, Sparkles, Shield, GraduationCap, Store, LogOut } from 'lucide-react';
+import { Avatar, AvatarFallback } from '@/components/ui/avatar';
+import { Utensils, RotateCcw, Sparkles, Shield, GraduationCap, Store, LogOut, UserRound } from 'lucide-react';
 
 interface NavbarProps {
   currentTab: string;
@@ -159,8 +159,9 @@ export const Navbar: React.FC<NavbarProps> = ({ currentTab, onTabChange }) => {
             {/* Persona Card / Role Switch Trigger */}
             <div className="flex items-center gap-2 rounded-lg border border-border px-2 py-1.5 sm:px-3">
               <Avatar className="size-6">
-                <AvatarImage src={currentUser.avatar} alt={currentUser.name} />
-                <AvatarFallback>{currentUser.name[0]}</AvatarFallback>
+                <AvatarFallback>
+                  <UserRound aria-label="Anonymous profile" />
+                </AvatarFallback>
               </Avatar>
               <div className="hidden sm:flex flex-col text-left leading-none">
                 <span className="font-semibold text-xs truncate max-w-[120px]">{currentUser.name}</span>

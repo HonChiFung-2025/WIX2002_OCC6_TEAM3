@@ -48,8 +48,7 @@ interface AppContextType {
   listings: Listing[];
   reservations: Reservation[];
   notifications: AppNotification[];
-  requestStudentOtp: (email: string) => { success: boolean; message: string; demoCode?: string };
-  verifyStudentOtp: (email: string, code: string) => { success: boolean; message: string };
+  signInStudent: (name: string, email: string) => { success: boolean; message: string };
   signInStallOwner: (email: string, stallId: string) => { success: boolean; message: string };
   createStallAndSignIn: (email: string, stallName: string) => { success: boolean; message: string };
   signInAdmin: (adminId: string, password: string) => { success: boolean; message: string };
@@ -128,12 +127,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [currentUserId, setCurrentUserId] = useState<string | null>(() =>
     localStorage.getItem(STORAGE_KEYS.CURRENT_USER_ID)
   );
-  const [pendingStudentOtp, setPendingStudentOtp] = useState<{
-    email: string;
-    code: string;
-    expiresAt: number;
-  } | null>(null);
-
   const [notifications, setNotifications] = useState<AppNotification[]>([]);
 
   // Sync state to LocalStorage
@@ -241,42 +234,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setNotifications((prev) => prev.filter((n) => n.id !== id));
   };
 
-  const requestStudentOtp = (email: string) => {
+  const signInStudent = (name: string, email: string) => {
+    const normalizedName = name.trim();
     const normalizedEmail = email.trim().toLowerCase();
+    if (!normalizedName) {
+      return { success: false, message: 'Enter your name.' };
+    }
     if (!SISWA_EMAIL_REGEX.test(normalizedEmail)) {
       return { success: false, message: 'Enter your valid siswamail address (@siswa.um.edu.my).' };
     }
 
-    const randomBytes = new Uint32Array(1);
-    window.crypto.getRandomValues(randomBytes);
-    const code = String(randomBytes[0] % 1000000).padStart(6, '0');
-    setPendingStudentOtp({ email: normalizedEmail, code, expiresAt: Date.now() + 5 * 60 * 1000 });
-    return {
-      success: true,
-      message: 'Demo mode: email delivery is not configured. Use the one-time code shown here.',
-      demoCode: code,
-    };
-  };
-
-  const verifyStudentOtp = (email: string, code: string) => {
-    const normalizedEmail = email.trim().toLowerCase();
-    if (
-      !pendingStudentOtp ||
-      pendingStudentOtp.email !== normalizedEmail ||
-      pendingStudentOtp.expiresAt < Date.now() ||
-      pendingStudentOtp.code !== code.trim()
-    ) {
-      setPendingStudentOtp(null);
-      return { success: false, message: 'The code is incorrect or expired. Request a new code and try again.' };
-    }
-
-    let student = users.find(
+    const existingStudent = users.find(
       (user) => user.role === 'student' && user.email.toLowerCase() === normalizedEmail
     );
-    if (!student) {
+    let student: User;
+    if (existingStudent) {
+      student = { ...existingStudent, name: normalizedName };
+      setUsers((previous) =>
+        previous.map((user) => (user.id === student.id ? student : user))
+      );
+    } else {
       const newStudent: User = {
         id: `user-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-        name: normalizedEmail.split('@')[0],
+        name: normalizedName,
         email: normalizedEmail,
         role: 'student',
       };
@@ -285,7 +265,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
 
     setCurrentUserId(student.id);
-    setPendingStudentOtp(null);
     addNotification('Logged In', `Signed in as ${student.name}.`, 'success');
     return { success: true, message: 'Signed in successfully.' };
   };
@@ -382,7 +361,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const logout = () => {
     setCurrentUserId(null);
-    setPendingStudentOtp(null);
     addNotification('Logged Out', 'You have been signed out.', 'info');
   };
 
@@ -903,8 +881,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         listings,
         reservations,
         notifications,
-        requestStudentOtp,
-        verifyStudentOtp,
+        signInStudent,
         signInStallOwner,
         createStallAndSignIn,
         signInAdmin,
